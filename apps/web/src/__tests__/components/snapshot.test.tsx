@@ -154,6 +154,22 @@ describe('Skeleton components snapshots', () => {
   })
 })
 
+describe('Certificates list loading skeleton snapshots', () => {
+  it('renders 20 skeleton rows matching the default page size', () => {
+    const { container, getAllByTestId } = render(
+      <table>
+        <tbody>
+          {Array.from({ length: 20 }, (_, i) => (
+            <TableRowSkeleton key={i} />
+          ))}
+        </tbody>
+      </table>
+    )
+    expect(getAllByTestId('skeleton-row')).toHaveLength(20)
+    expect(container.firstChild).toMatchSnapshot()
+  })
+})
+
 describe('MeterReadingRow snapshots', () => {
   const base = {
     id: 'row-1',

@@ -38,6 +38,11 @@ export interface UseFocusTrapOptions {
   initialFocusRef?: RefObject<HTMLElement | null>;
   /** Whether to restore focus to the trigger element on unmount. Defaults to true. */
   restoreFocus?: boolean;
+  /**
+   * When true, initial focus always lands on the first focusable element inside
+   * the container, even if `initialFocusRef` is provided. Defaults to false.
+   */
+  focusFirstFocusable?: boolean;
 }
 
 /**
@@ -54,17 +59,25 @@ export function useFocusTrap<T extends HTMLElement = HTMLElement>(
   containerRef: RefObject<T | null>,
   options: UseFocusTrapOptions = {},
 ): void {
-  const { active = true, onClose, initialFocusRef, restoreFocus = true } = options;
+  const {
+    active = true,
+    onClose,
+    initialFocusRef,
+    restoreFocus = true,
+    focusFirstFocusable = false,
+  } = options;
 
   const triggerRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
   const initialFocusRefRef = useRef(initialFocusRef);
+  const focusFirstFocusableRef = useRef(focusFirstFocusable);
 
   // Keep latest callbacks/refs without re-running the effect.
   useEffect(() => {
     onCloseRef.current = onClose;
     initialFocusRefRef.current = initialFocusRef;
-  }, [onClose, initialFocusRef]);
+    focusFirstFocusableRef.current = focusFirstFocusable;
+  }, [onClose, initialFocusRef, focusFirstFocusable]);
 
   useEffect(() => {
     if (!active) return;
@@ -78,12 +91,14 @@ export function useFocusTrap<T extends HTMLElement = HTMLElement>(
 
     // Move initial focus.
     const focusInitial = () => {
-      const preferred = initialFocusRefRef.current?.current;
+      const focusable = getFocusableElements(container);
+      const preferred = focusFirstFocusableRef.current
+        ? null
+        : initialFocusRefRef.current?.current;
       if (preferred) {
         preferred.focus();
         return;
       }
-      const focusable = getFocusableElements(container);
       if (focusable.length > 0) {
         focusable[0].focus();
       } else {
@@ -133,6 +148,19 @@ export function useFocusTrap<T extends HTMLElement = HTMLElement>(
         }
       }
     };
+
+    // If focus is already outside the container when the trap activates, pull it back in.
+    if (document.activeElement && !container.contains(document.activeElement)) {
+      const focusable = getFocusableElements(container);
+      if (focusable.length > 0) {
+        focusable[0].focus();
+      } else {
+        if (!container.hasAttribute('tabindex')) {
+          container.setAttribute('tabindex', '-1');
+        }
+        container.focus();
+      }
+    }
 
     // Also handle focus escaping the container (e.g. via mouse or programmatic focus).
     const handleFocusIn = (event: FocusEvent) => {

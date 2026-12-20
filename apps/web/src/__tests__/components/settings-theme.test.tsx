@@ -88,4 +88,27 @@ describe('SettingsPage theme control', () => {
 
     expect(setTheme).toHaveBeenCalledWith('system')
   })
+
+  it('persists the selected theme to localStorage and restores it on remount', () => {
+    theme = 'light'
+    resolvedTheme = 'light'
+    const { unmount } = render(<SettingsPage />)
+
+    const button = screen.getByRole('button', { name: 'Switch to dark mode' })
+    fireEvent.click(button)
+
+    expect(setTheme).toHaveBeenLastCalledWith('dark')
+    expect(window.localStorage.getItem('solarproof:theme')).toBe('dark')
+
+    unmount()
+
+    // Simulate a fresh page load where the stored preference is applied
+    theme = window.localStorage.getItem('solarproof:theme') ?? 'system'
+    resolvedTheme = theme === 'dark' ? 'dark' : 'light'
+
+    render(<SettingsPage />)
+
+    const restored = screen.getByRole('button', { name: 'Switch to system mode' })
+    expect(restored.getAttribute('aria-pressed')).toBe('true')
+  })
 })

@@ -2,8 +2,22 @@
 
 import { useTheme } from 'next-themes'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Moon, Sun, Building2, User, Bell } from 'lucide-react'
+import { Moon, Sun, Monitor, Building2, User, Bell } from 'lucide-react'
 import { useEffect, useState } from 'react'
+
+type ThemePreference = 'light' | 'dark' | 'system'
+
+const THEME_STORAGE_KEY = 'solarproof:theme'
+
+const THEME_OPTIONS: { value: ThemePreference; label: string; icon: typeof Sun }[] = [
+  { value: 'light', label: 'Light', icon: Sun },
+  { value: 'dark', label: 'Dark', icon: Moon },
+  { value: 'system', label: 'System', icon: Monitor }
+]
+
+function isThemePreference(value: unknown): value is ThemePreference {
+  return value === 'light' || value === 'dark' || value === 'system'
+}
 
 type NotificationPreferences = {
   inApp: boolean
@@ -24,12 +38,26 @@ const DEFAULT_PREFERENCES: NotificationPreferences = {
 }
 
 export default function SettingsPage() {
-  const { resolvedTheme, setTheme } = useTheme()
+  const { theme, resolvedTheme, setTheme } = useTheme()
   const [mounted, setMounted] = useState(false)
   const [filtersReset, setFiltersReset] = useState(false)
+  const [storedTheme, setStoredTheme] = useState<ThemePreference | null>(null)
   useEffect(() => setMounted(true), [])
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    try {
+      const raw = window.localStorage.getItem(THEME_STORAGE_KEY)
+      if (isThemePreference(raw)) setStoredTheme(raw)
+    } catch {
+      // localStorage may be unavailable (e.g. private mode); fall back to next-themes state
+    }
+  }, [])
+
   const isDark = mounted && resolvedTheme === 'dark'
+  const currentTheme: ThemePreference = isThemePreference(theme)
+    ? theme
+    : storedTheme ?? (isDark ? 'dark' : 'light')
 
   const { data: coop, isLoading } = useQuery({
     queryKey: ['my-cooperative'],
@@ -84,8 +112,15 @@ export default function SettingsPage() {
     setPreferences((prev) => ({ ...prev, [key]: value }))
   }
 
-  function toggleTheme() {
-    setTheme(isDark ? 'light' : 'dark')
+  function selectTheme(next: ThemePreference) {
+    setTheme(next)
+    setStoredTheme(next)
+    if (typeof window === 'undefined') return
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, next)
+    } catch {
+      // Ignore storage failures; the in-memory selection still applies immediately
+    }
   }
 
   function resetDashboardFilters() {
@@ -133,26 +168,46 @@ export default function SettingsPage() {
           </div>
         </section>
 
-        {/* Theme Settings - Issue #22: Dark mode toggle with localStorage persistence */}
+        {/* Theme Settings - Issue #874: Persistent light/dark/system preference */}
         <section className="rounded-xl border border-gray-200 bg-white p-6 dark:border-gray-800 dark:bg-gray-950">
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Theme</h2>
               <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
-                Use dark mode for better low-light readability.
+                Choose light, dark, or follow your system setting. Your preference is saved on this device.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-pressed={isDark}
-              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="inline-flex items-center gap-2 rounded-full border border-gray-300 bg-gray-50 px-4 py-2 text-sm font-semibold text-gray-900 transition hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:hover:bg-gray-800"
+            <div
+              role="radiogroup"
+              aria-label="Theme preference"
+              className="inline-flex items-center gap-1 rounded-full border border-gray-300 bg-gray-50 p-1 dark:border-gray-700 dark:bg-gray-900"
             >
-              {isDark ? <Sun className="h-4 w-4" aria-hidden="true" /> : <Moon className="h-4 w-4" aria-hidden="true" />}
-              {isDark ? 'Light mode' : 'Dark mode'}
-            </button>
+              {THEME_OPTIONS.map(({ value, label, icon: Icon }) => {
+                const selected = mounted && currentTheme === value
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    aria-label={`${label} theme`}
+                    onClick={() => selectTheme(value)}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold transition ${
+                      selected
+                        ? 'bg-yellow-400 text-gray-900'
+                        : 'text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4" aria-hidden="true" />
+                    {label}
+                  </button>
+                )
+              })}
+            </div>
           </div>
+          <p className="mt-3 text-xs text-gray-500 dark:text-gray-400" data-testid="theme-current">
+            Current preference: {mounted ? THEME_OPTIONS.find((o) => o.value === currentTheme)?.label : '—'}
+          </p>
         </section>
 
         {/* Notifications - Issue #121: Real-time certificate alerts */}

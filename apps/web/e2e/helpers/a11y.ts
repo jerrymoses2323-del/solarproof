@@ -24,6 +24,12 @@ export interface CheckA11yOptions {
    * level (used by the dashboard test to assert zero violations).
    */
   allImpacts?: boolean
+  /**
+   * Optional CSS selector scoping the axe run to a subtree (e.g. the
+   * dashboard chart region). When omitted the whole page is analysed,
+   * preserving the default behaviour for other pages.
+   */
+  include?: string
 }
 
 /**
@@ -44,6 +50,10 @@ export async function checkA11y(
 
   if (options.disableRules?.length) {
     builder = builder.disableRules(options.disableRules)
+  }
+
+  if (options.include) {
+    builder = builder.include(options.include)
   }
 
   const results = await builder.analyze()

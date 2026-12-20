@@ -15,6 +15,8 @@ import { ErrorBoundary } from '@/components/error-boundary'
 import { CertificatesEmptyState } from '@/components/empty-states/certificates-empty-state'
 
 const MAX_BULK = 100
+const DEFAULT_PAGE_SIZE = 20
+const FETCH_TIMEOUT_MS = 5000
 
 interface Certificate {
   id: string
@@ -40,9 +42,22 @@ interface CertificatesResponse {
 }
 
 async function fetchCertificates(params: URLSearchParams): Promise<CertificatesResponse> {
-  const res = await fetch(`/api/certificates?${params.toString()}`)
-  if (!res.ok) throw new Error('Failed to load certificates')
-  return res.json()
+  const controller = new AbortController()
+  const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
+  try {
+    const res = await fetch(`/api/certificates?${params.toString()}`, {
+      signal: controller.signal,
+    })
+    if (!res.ok) throw new Error('Failed to load certificates')
+    return res.json()
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('Request timed out after 5 seconds')
+    }
+    throw err
+  } finally {
+    clearTimeout(timeoutId)
+  }
 }
 
 // ── Loading skeleton ──────────────────────────────────────────────────────────
@@ -84,7 +99,7 @@ function CertificateTableSkeleton() {
         </tr>
       </thead>
       <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-        {Array.from({ length: 8 }).map((_, i) => (
+        {Array.from({ length: DEFAULT_PAGE_SIZE }).map((_, i) => (
           <TableRowSkeleton key={i} cols={7} />
         ))}
       </tbody>
@@ -595,18 +610,24 @@ export default function CertificatesPage() {
 
         {error && (
           <p role="alert" className="mb-4 text-sm text-red-600 dark:text-red-400">
-            Failed to load certificates.
+            {error instanceof Error && error.message.includes('timed out')
+              ? 'Loading certificates timed out. Please try again.'
+              : 'Failed to load certificates.'}
           </p>
         )}
 
         {!isLoading && !error && data.length === 0 ? (
           <CertificatesEmptyState onRegisterMeter={() => router.push('/meters')} />
         ) : (
-        <ErrorBoundary inline label="Certificate table">
+        <ErrorBoundary inline label="Certificate table" resetKeys={[error]}>
         <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-800">
           <div className="overflow-x-auto">
             {isLoading ? (
               <CertificateTableSkeleton />
+            ) : error ? (
+              <div role="alert" className="px-4 py-8 text-center text-sm text-red-600 dark:text-red-400">
+                Failed to load certificates.
+              </div>
             ) : (
             <table
               className="min-w-full divide-y divide-gray-200 bg-white text-sm dark:divide-gray-800 dark:bg-gray-900"
@@ -638,7 +659,7 @@ export default function CertificatesPage() {
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
                 {isLoading ? (
                   <>
-                    {Array.from({ length: 8 }).map((_, i) => (
+                    {Array.from({ length: DEFAULT_PAGE_SIZE }).map((_, i) => (
                       <TableRowSkeleton key={i} cols={8} />
                     ))}
                   </>

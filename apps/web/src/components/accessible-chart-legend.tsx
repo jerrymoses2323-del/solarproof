@@ -81,7 +81,7 @@ export function AccessibleLegend({
         const accessibleLabel = `${label}: ${description} (${patternLabel})`
 
         return (
-          <li key={label} className="flex items-center gap-1.5" aria-label={accessibleLabel}>
+          <li key={label} className="flex items-center gap-1.5">
             <PatternSwatch color={color} pattern={pattern} />
             <span aria-hidden="true">{label}</span>
             <span className="sr-only">{accessibleLabel}</span>

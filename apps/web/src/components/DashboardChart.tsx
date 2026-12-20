@@ -122,9 +122,13 @@ function DashboardChartContent() {
   }
 
   const { icon, label, color } = statusConfig[status]
+  const totalEnergy = data.reduce((sum, point) => sum + point.energy, 0)
   const dataSummary = data.length
     ? `${data.length} recent readings from ${data[0].label} to ${data[data.length - 1].label}. Latest value: ${data[data.length - 1].energy.toFixed(3)} kWh.`
     : 'No readings loaded yet.'
+  const chartAriaLabel = data.length
+    ? `Energy generation over the last ${data.length} readings: ${totalEnergy.toFixed(3)} kWh total. Use arrow keys to navigate data points.`
+    : 'Energy generation chart: no readings loaded yet.'
   const updateMode = status === 'live'
     ? 'Updates in real time from the meter feed.'
     : status === 'polling'
@@ -219,12 +223,12 @@ function DashboardChartContent() {
           <>
             <div
               ref={chartRegionRef}
-              className="h-72 min-h-[18rem] w-full focus:outline-none focus:ring-2 focus:ring-yellow-400 focus:ring-offset-2 rounded"
+              className="dashboard-chart h-72 min-h-[18rem] w-full focus:outline-none focus:ring-2 focus:ring-yellow-400 focus:ring-offset-2 rounded"
               role="img"
               aria-labelledby="live-generation-title"
               aria-describedby="live-generation-desc live-generation-legend"
               tabIndex={data.length ? 0 : -1}
-              aria-label={data.length ? `Energy chart. Use arrow keys to navigate ${data.length} data points.` : 'Energy chart, no data loaded yet.'}
+              aria-label={chartAriaLabel}
               onKeyDown={handleChartKeyDown}
               onBlur={() => setFocusedIndex(null)}
             >
@@ -271,10 +275,32 @@ function DashboardChartContent() {
               </ResponsiveContainer>
             </div>
 
+            {/* High-contrast / forced-colors safeguards: keep chart strokes and text visible */}
+            <style>{`
+              @media (forced-colors: active) {
+                .dashboard-chart svg {
+                  forced-color-adjust: none;
+                }
+                .dashboard-chart .recharts-area-area {
+                  fill: CanvasText !important;
+                  fill-opacity: 0.25 !important;
+                }
+                .dashboard-chart .recharts-area-curve {
+                  stroke: CanvasText !important;
+                }
+                .dashboard-chart .recharts-cartesian-grid line {
+                  stroke: GrayText !important;
+                }
+                .dashboard-chart .recharts-cartesian-axis-tick-value {
+                  fill: CanvasText !important;
+                }
+              }
+            `}</style>
+
             {/* Visually hidden data table fallback for screen readers */}
             <div className="sr-only">
               <table>
-                <caption>Energy readings — kilowatt-hours by time</caption>
+                <caption>Energy readings — kilowatt-hours by time. Total: {totalEnergy.toFixed(3)} kWh.</caption>
                 <thead>
                   <tr>
                     <th scope="col">Time</th>
@@ -319,7 +345,7 @@ function DashboardChartContent() {
             <div
               id="live-generation-legend-visual"
               aria-label="Chart legend"
-              className="mt-3 flex items-center gap-4 text-xs text-gray-600 dark:text-gray-400"
+              className="dashboard-chart-legend mt-3 flex items-center gap-4 text-xs text-gray-600 dark:text-gray-400"
             >
               {legendItems.map((item) => (
                 <div key={item.value} className="flex items-center gap-1.5">
@@ -346,7 +372,7 @@ function DashboardChartContent() {
               <p className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">No readings loaded yet.</p>
             ) : (
               <table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-700">
-                <caption className="sr-only">Energy readings — kilowatt-hours by time</caption>
+                <caption className="sr-only">Energy readings — kilowatt-hours by time. Total: {totalEnergy.toFixed(3)} kWh.</caption>
                 <thead>
                   <tr>
                     <th scope="col" className="py-2 pr-4 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Time</th>
@@ -374,6 +400,16 @@ export function DashboardChart() {
   return (
     <ErrorBoundary inline label="Dashboard chart">
       <DashboardChartContent />
+      <style>{`
+        @media (forced-colors: active) {
+          .dashboard-chart-legend svg {
+            forced-color-adjust: none;
+          }
+          .dashboard-chart-legend svg rect {
+            stroke: CanvasText !important;
+          }
+        }
+      `}</style>
     </ErrorBoundary>
   )
 }

@@ -10,27 +10,74 @@ interface Props {
   /** Smaller inline fallback for panel-level boundaries */
   inline?: boolean
   label?: string
+  /**
+   * Optional timeout in milliseconds. When set, the boundary activates its
+   * fallback if the children have not mounted within the given time, which
+   * lets pages surface a clean error state for stalled async fetches.
+   */
+  timeoutMs?: number
 }
 
 interface State {
   error: Error | null
+  timedOut: boolean
 }
 
 export class ErrorBoundary extends React.Component<Props, State> {
-  state: State = { error: null }
+  state: State = { error: null, timedOut: false }
+
+  private timeoutId: ReturnType<typeof setTimeout> | null = null
 
   static getDerivedStateFromError(error: Error): State {
-    return { error }
+    return { error, timedOut: false }
+  }
+
+  componentDidMount() {
+    this.startTimeout()
+  }
+
+  componentDidUpdate(prevProps: Props) {
+    if (prevProps.timeoutMs !== this.props.timeoutMs) {
+      this.clearTimeout()
+      this.startTimeout()
+    }
+  }
+
+  componentWillUnmount() {
+    this.clearTimeout()
+  }
+
+  private startTimeout() {
+    const { timeoutMs } = this.props
+    if (!timeoutMs || timeoutMs <= 0) return
+    if (this.state.error || this.state.timedOut) return
+    this.timeoutId = setTimeout(() => {
+      this.timeoutId = null
+      if (this.state.error || this.state.timedOut) return
+      const error = new Error(`Timed out after ${timeoutMs}ms`)
+      error.name = 'TimeoutError'
+      this.setState({ error, timedOut: true })
+    }, timeoutMs)
+  }
+
+  private clearTimeout() {
+    if (this.timeoutId !== null) {
+      clearTimeout(this.timeoutId)
+      this.timeoutId = null
+    }
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
     Sentry.captureException(error, {
-      extra: { componentStack: info.componentStack },
+      extra: { componentStack: info.componentStack, timedOut: this.state.timedOut },
       tags: { source: 'ErrorBoundary' },
     })
   }
 
-  reset = () => this.setState({ error: null })
+  reset = () => {
+    this.clearTimeout()
+    this.setState({ error: null, timedOut: false }, () => this.startTimeout())
+  }
 
   private buildIssueUrl(error: Error): string {
     const title = `[Web] ${error.name || 'Error'}: ${error.message || 'Unexpected error'}`.slice(0, 120)
@@ -67,6 +114,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
         label={this.props.label}
         onReset={this.reset}
         issueUrl={this.buildIssueUrl(this.state.error)}
+        timedOut={this.state.timedOut}
       />
     )
   }
@@ -77,10 +125,12 @@ interface FallbackProps {
   label?: string
   onReset: () => void
   issueUrl: string
+  timedOut?: boolean
 }
 
-function ErrorFallback({ inline, label, onReset, issueUrl }: FallbackProps) {
+function ErrorFallback({ inline, label, onReset, issueUrl, timedOut }: FallbackProps) {
   const t = useTranslations('errors.boundary')
+  const description = timedOut ? t('timeoutDescription') : t('description')
 
   if (inline) {
     return (
@@ -121,7 +171,7 @@ function ErrorFallback({ inline, label, onReset, issueUrl }: FallbackProps) {
       <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100">
         {label ? t('panelFailedWithLabel', { label }) : t('title')}
       </h2>
-      <p className="max-w-md text-gray-500 dark:text-gray-400">{t('description')}</p>
+      <p className="max-w-md text-gray-500 dark:text-gray-400">{description}</p>
       <div className="flex flex-wrap items-center justify-center gap-3">
         <button
           onClick={onReset}
