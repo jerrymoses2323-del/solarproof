@@ -13,6 +13,7 @@ import { WalletGate } from '@/components/wallet-gate'
 import { TableRowSkeleton } from '@/components/skeleton'
 import { ErrorBoundary } from '@/components/error-boundary'
 import { CertificatesEmptyState } from '@/components/empty-states/certificates-empty-state'
+import { useTranslations } from 'next-intl'
 
 const MAX_BULK = 100
 
@@ -180,6 +181,7 @@ function BulkRetireConfirmModal({
 }
 
 export default function CertificatesPage() {
+  const t = useTranslations('emptyStates.certificates')
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -600,7 +602,12 @@ export default function CertificatesPage() {
         )}
 
         {!isLoading && !error && data.length === 0 ? (
-          <CertificatesEmptyState onRegisterMeter={() => router.push('/meters')} />
+          <CertificatesEmptyState
+            heading={t('heading')}
+            description={t('description')}
+            ctaLabel={t('cta')}
+            onRegisterMeter={() => router.push('/meters/register')}
+          />
         ) : (
         <ErrorBoundary inline label="Certificate table">
         <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-800">

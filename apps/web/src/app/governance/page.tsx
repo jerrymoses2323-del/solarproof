@@ -3,6 +3,7 @@
 
 import { useState } from 'react'
 import { useRouter, usePathname, useSearchParams } from 'next/navigation'
+import { useTranslations } from 'next-intl'
 import { Vote, Plus, Clock, CheckCircle, XCircle, Minus, ChevronDown, ChevronUp, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useWallet } from '@/hooks/useWallet'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -482,6 +483,7 @@ export default function GovernancePage() {
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
+  const t = useTranslations('emptyStates.governance')
   const [showForm, setShowForm] = useState(false)
   const [voteError, setVoteError] = useState<string | null>(null)
   const [tallyRefetching, setTallyRefetching] = useState(false)
@@ -641,8 +643,11 @@ export default function GovernancePage() {
         </section>
       )}
 
-      {!isLoading && !error && active.length === 0 && closed.length === 0 && (
+      {!isLoading && !error && total === 0 && active.length === 0 && closed.length === 0 && (
         <GovernanceEmptyState
+          heading={t('heading')}
+          description={t('description')}
+          actionLabel={t('actionLabel')}
           onCreateProposal={() => {
             setShowForm(true)
             if (typeof document !== 'undefined') {

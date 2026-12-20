@@ -115,24 +115,26 @@ For guidance on writing contract tests (unit tests, snapshot tests, proptest), s
 
 ### Docker (recommended for local development)
 
-Spin up the full stack — Next.js, Supabase, and Redis — with a single command:
+Spin up the full stack — Next.js, Supabase, Redis, and the bridge microservice — with a single command:
 
 ```bash
-cp apps/web/.env.example .env.local   # fill in your values
+cp apps/web/.env.example .env.local       # fill in your values
+cp apps/bridge/.env.example apps/bridge/.env   # bridge service configuration
 docker compose up
 ```
 
-The web app will be available at http://localhost:3000.
+The web app will be available at http://localhost:3000, and the bridge microservice is built from `apps/bridge/Dockerfile` (multi-stage build → production image).
 
-All three services include health checks:
+All four services include health checks:
 
 | Service | Health check | Endpoint / command |
 |---|---|---|
 | `web` | HTTP poll | `GET /api/health` every 30s |
 | `supabase-db` | pg_isready | `pg_isready -U postgres` every 10s |
 | `redis` | CLI ping | `redis-cli ping` every 10s |
+| `bridge` | HTTP poll | `GET /health` every 30s |
 
-The `web` service waits for both `supabase-db` and `redis` to be healthy before starting (`depends_on: condition: service_healthy`).
+The `web` service waits for both `supabase-db` and `redis` to be healthy before starting, and the `bridge` service waits for `supabase-db` to be healthy (`depends_on: condition: service_healthy`).
 
 Data is persisted in named Docker volumes (`supabase_data`, `redis_data`) so it survives container restarts.
 
@@ -157,6 +159,7 @@ Resource limits per service (defined in `docker-compose.yml`):
 | `web` | 1 GB | 1.0 core |
 | `supabase-db` | 512 MB | 0.5 core |
 | `redis` | 128 MB | 0.25 core |
+| `bridge` | 256 MB | 0.5 core |
 
 ### Simulate a meter reading
 

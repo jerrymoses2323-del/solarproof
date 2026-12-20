@@ -6,6 +6,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PlusCircle, ShieldOff } from 'lucide-react'
 import { ErrorBoundary } from '@/components/error-boundary'
 import { usePersistentFilters } from '@/hooks/use-persistent-filters'
+import { useTranslations } from 'next-intl'
 import { MetersEmptyState } from '@/components/empty-states/meters-empty-state'
 
 interface Meter {
@@ -455,6 +456,7 @@ const DEFAULT_METER_FILTERS: MeterFilters = {
 
 export default function MetersPage() {
   const qc = useQueryClient()
+  const t = useTranslations('emptyStates.meters')
   const [revokeTarget, setRevokeTarget] = useState<Meter | null>(null)
 
   const { filters, setFilter, resetFilters, isRestored } = usePersistentFilters<MeterFilters>(
@@ -599,7 +601,19 @@ export default function MetersPage() {
         </div>
 
         {!isLoading && isRestored && !error && meters && meters.length === 0 ? (
-          <MetersEmptyState />
+          <MetersEmptyState
+            heading={t('heading')}
+            description={t('description')}
+            ctaLabel={t('cta')}
+            ctaHref="/docs/hardware-integration"
+          />
+        ) : !isLoading && isRestored && !error && filteredMeters && filteredMeters.length === 0 ? (
+          <MetersEmptyState
+            heading={t('noResultsHeading')}
+            description={t('noResultsDescription')}
+            ctaLabel={t('resetFilters')}
+            onCtaClick={resetFilters}
+          />
         ) : (
         <ErrorBoundary inline label="Meter list">
         <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-800">
@@ -693,9 +707,7 @@ export default function MetersPage() {
                       colSpan={6}
                       className="px-4 py-8 text-center text-sm text-gray-500 dark:text-gray-400"
                     >
-                      {meters && meters.length > 0
-                        ? 'No meters match the current filters.'
-                        : 'No meters registered yet.'}
+                      {t('noResultsDescription')}
                     </td>
                   </tr>
                 )}

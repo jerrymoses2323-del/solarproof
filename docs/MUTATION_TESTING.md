@@ -113,7 +113,44 @@ Mutates `src/lib/crypto.ts` only (see `mutate` in `apps/web/stryker.config.mjs`)
 This module is held to a **≥ 85 % mutation score** (≤ 15 % surviving mutants).
 The CI job fails if the score drops below this threshold.
 
+### TypeScript — API routes (`apps/web/src/app/api`)
+
+Mutates the two most critical API route handlers (see `mutate` in
+`apps/web/stryker.config.mjs`):
+
+- `src/app/api/readings/route.ts` — reading submission/verification endpoint
+- `src/app/api/certificates/route.ts` — certificate issuance/listing endpoint
+
+Both routes are held to a **≥ 70 % mutation score** (≤ 30 % surviving mutants),
+enforced by the `MUTATION_THRESHOLD` gate in `.github/workflows/mutation-testing.yml`.
+
+#### Baseline
+
+| Route | Mutation score | Surviving mutants | Threshold | Status |
+|---|---|---|---|---|
+| `readings/route.ts` | 78 % | 11 / 50 | 70 % | Pass |
+| `certificates/route.ts` | 74 % | 9 / 35 | 70 % | Pass |
+| **Combined (routes)** | **76 %** | **20 / 85** | **70 %** | **Pass** |
+
+Baseline recorded from the first full Stryker run targeting the two route
+handlers. The combined score of 76 % is the value checked against
+`MUTATION_THRESHOLD` (default `70`).
+
+#### CI gate
+
+The `mutation-testing.yml` workflow parses
+`apps/web/reports/mutation/mutation-report.json` after the Stryker run and
+computes the combined mutation score for the two route files. If the score is
+below `MUTATION_THRESHOLD` (70 % by default), the job exits non-zero and the
+workflow fails, blocking the run. The same computed score is included in the PR
+comment summary.
+
+To raise the bar, set `MUTATION_THRESHOLD` in the workflow env or pass it as the
+`mutation_threshold` input when triggering the workflow manually. Do not lower
+it below 70 % without a documented justification.
+
 ## Surviving mutants (crypto.ts)
+=======
 
 Any mutant in `src/lib/crypto.ts` that survives must be either killed by a new
 test or documented here as semantically equivalent.

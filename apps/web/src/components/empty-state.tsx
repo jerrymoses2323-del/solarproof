@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { useTranslations } from 'next-intl';
 
 export interface EmptyStateCta {
   label: string;
@@ -170,49 +171,58 @@ function GovernanceIllustration() {
   );
 }
 
-export function DashboardEmptyState(props?: Partial<Omit<EmptyStateProps, 'illustration'>>) {
+/** Route of the in-app hardware integration guide. */
+export const HARDWARE_GUIDE_HREF = '/docs/hardware-meter-integration';
+
+type VariantProps = Partial<Omit<EmptyStateProps, 'illustration'>>;
+
+export function DashboardEmptyState(props?: VariantProps) {
+  const t = useTranslations('emptyState.dashboard');
   return (
     <EmptyState
       illustration={<DashboardIllustration />}
-      title="No readings yet"
-      description="Once your meters start reporting, your energy readings and trends will appear here."
-      cta={{ label: 'Register your first meter', href: '/meters/register' }}
+      title={t('title')}
+      description={t('description')}
+      cta={{ label: t('cta'), href: '/meters/register' }}
       {...props}
     />
   );
 }
 
-export function CertificatesEmptyState(props?: Partial<Omit<EmptyStateProps, 'illustration'>>) {
+export function CertificatesEmptyState(props?: VariantProps) {
+  const t = useTranslations('emptyState.certificates');
   return (
     <EmptyState
       illustration={<CertificatesIllustration />}
-      title="No certificates yet"
-      description="Energy certificates you issue or receive will be listed here once they are created."
-      cta={{ label: 'Issue your first certificate', href: '/certificates/new' }}
+      title={t('title')}
+      description={t('description')}
+      cta={{ label: t('cta'), href: '/meters/register' }}
       {...props}
     />
   );
 }
 
-export function MetersEmptyState(props?: Partial<Omit<EmptyStateProps, 'illustration'>>) {
+export function MetersEmptyState(props?: VariantProps) {
+  const t = useTranslations('emptyState.meters');
   return (
     <EmptyState
       illustration={<MetersIllustration />}
-      title="No meters registered"
-      description="Register a meter to begin collecting readings and tracking your energy production."
-      cta={{ label: 'Register your first meter', href: '/meters/register' }}
+      title={t('title')}
+      description={t('description')}
+      cta={{ label: t('cta'), href: HARDWARE_GUIDE_HREF }}
       {...props}
     />
   );
 }
 
-export function GovernanceEmptyState(props?: Partial<Omit<EmptyStateProps, 'illustration'>>) {
+export function GovernanceEmptyState(props?: VariantProps) {
+  const t = useTranslations('emptyState.governance');
   return (
     <EmptyState
       illustration={<GovernanceIllustration />}
-      title="No proposals yet"
-      description="Governance proposals from your community will appear here once they are created."
-      cta={{ label: 'Create your first proposal', href: '/governance/new' }}
+      title={t('title')}
+      description={t('description')}
+      cta={{ label: t('cta'), href: '/governance/new' }}
       {...props}
     />
   );

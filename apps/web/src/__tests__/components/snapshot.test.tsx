@@ -229,22 +229,28 @@ describe('Navbar snapshots', () => {
 
 describe('Empty state snapshots', () => {
   it('DashboardEmptyState renders correctly', () => {
-    const { container } = render(<DashboardEmptyState />)
+    const { container, getByRole } = render(<DashboardEmptyState />)
     expect(container.firstChild).toMatchSnapshot()
+    expect(getByRole('link')).toBeTruthy()
   })
 
   it('CertificatesEmptyState renders correctly', () => {
-    const { container } = render(<CertificatesEmptyState />)
+    const { container, getByRole } = render(<CertificatesEmptyState />)
     expect(container.firstChild).toMatchSnapshot()
+    const link = getByRole('link')
+    expect(link.getAttribute('href')).toContain('meters')
   })
 
   it('MetersEmptyState renders correctly', () => {
-    const { container } = render(<MetersEmptyState />)
+    const { container, getByRole } = render(<MetersEmptyState />)
     expect(container.firstChild).toMatchSnapshot()
+    const link = getByRole('link')
+    expect(link.getAttribute('href')).toContain('hardware')
   })
 
   it('GovernanceEmptyState renders correctly', () => {
-    const { container } = render(<GovernanceEmptyState />)
+    const { container, getByRole } = render(<GovernanceEmptyState />)
     expect(container.firstChild).toMatchSnapshot()
+    expect(getByRole('button')).toBeTruthy()
   })
 })
