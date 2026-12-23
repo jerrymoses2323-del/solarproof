@@ -13,6 +13,7 @@ import { enqueue } from '@/lib/queue'
 import { AppError, ErrorCategory, errorBody } from '@/lib/errors'
 import { auditLog } from '@/lib/audit'
 import { isOperatorSuspended } from '@/lib/operator-suspension'
+import { ReadingMetadataSchema } from '@/lib/reading-metadata'
 
 const NONCE_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
 
@@ -152,14 +153,6 @@ export async function GET(req: NextRequest) {
   })
 }
 
-const MetadataSchema = z.object({
-  firmware_version: z.string().optional(),
-  hardware_model: z.string().optional(),
-  location_lat: z.number().optional(),
-  location_lon: z.number().optional(),
-  manufacturer: z.string().optional(),
-})
-
 const ReadingSchema = z.object({
   meter_id: z.string().uuid({ message: 'meter_id must be a valid UUID' }),
   kwh: z
@@ -177,6 +170,8 @@ const ReadingSchema = z.object({
     .length(128, { message: 'signature_hex must be exactly 128 hex characters (64-byte Ed25519 signature)' })
     .regex(/^[0-9a-fA-F]{128}$/, { message: 'signature_hex must contain only hexadecimal characters' }),
   nonce: z.string().trim().min(1).max(128),
+  // Optional device metadata (#803); informational, not part of the signed hash.
+  metadata: ReadingMetadataSchema.optional(),
 })
 
 /**
@@ -258,7 +253,7 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  const { meter_id, kwh, timestamp, signature_hex, nonce } = parsed.data
+  const { meter_id, kwh, timestamp, signature_hex, nonce, metadata } = parsed.data
 
   const db = createServiceClient()
 
@@ -404,7 +399,7 @@ export async function POST(req: NextRequest) {
       signature_hex,
       anchored: false,
       minted: false,
-
+      metadata: metadata ?? null,
     })
     .select()
     .single()
