@@ -110,7 +110,38 @@ test.describe('Accessibility (axe-core)', () => {
 
   test('dashboard page has no critical/serious violations', async ({ page }) => {
     await page.goto('/dashboard')
-    await checkA11y(page)
+    await checkA11y(page, { allImpacts: true })
+  })
+
+  test('dashboard energy chart is accessible to screen readers', async ({ page }) => {
+    await page.goto('/dashboard')
+
+    const chart = page.locator('[role="img"][aria-label*="Energy"]').first()
+    await expect(chart).toBeVisible()
+
+    const label = await chart.getAttribute('aria-label')
+    expect(label?.trim().length ?? 0).toBeGreaterThan(0)
+
+    const dataTable = page.locator('table.sr-only').first()
+    await expect(dataTable).toBeAttached()
+    await expect(dataTable.locator('tbody tr').first()).toBeAttached()
+  })
+
+  test('dashboard energy chart is accessible to screen readers', async ({ page }) => {
+    await page.goto('/dashboard')
+
+    // The chart container exposes an image role with a descriptive label
+    const chart = page.locator('[role="img"][aria-label*="Energy generation"]').first()
+    await expect(chart).toBeVisible()
+    await expect(chart).toHaveAttribute('aria-label', /Energy generation over last \d+ days: .+ kWh total/)
+
+    // A visually hidden table with the same data is available adjacent to the chart
+    const dataTable = page.locator('table.sr-only').first()
+    await expect(dataTable).toHaveCount(1)
+    await expect(dataTable.locator('tbody tr').first()).toBeVisible()
+
+    // Run axe-core on the dashboard with all impacts reported
+    await checkA11y(page, { include: ['#main-content'] })
   })
 
   test('verify kiosk mode has no critical/serious violations', async ({ page }) => {

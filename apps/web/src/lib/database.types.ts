@@ -4,9 +4,33 @@ export interface Database {
   public: {
     Tables: {
       cooperatives: {
-        Row: { id: string; name: string; admin_address: string; created_at: string; suspended: boolean; account_type: 'individual' | 'cooperative'; evm_nft_enabled: boolean }
-        Insert: { name: string; admin_address: string; suspended?: boolean; account_type?: 'individual' | 'cooperative'; evm_nft_enabled?: boolean }
-        Update: Partial<{ name: string; admin_address: string; suspended: boolean; account_type: 'individual' | 'cooperative'; evm_nft_enabled: boolean }>
+        Row: {
+          id: string; name: string; admin_address: string; created_at: string; suspended: boolean
+          account_type: 'individual' | 'cooperative'; evm_nft_enabled: boolean
+          plan: 'free' | 'paid'
+          stripe_customer_id: string | null
+          stripe_subscription_id: string | null
+          stripe_subscription_status: string | null
+          current_period_end: string | null
+        }
+        Insert: {
+          name: string; admin_address: string; suspended?: boolean
+          account_type?: 'individual' | 'cooperative'; evm_nft_enabled?: boolean
+          plan?: 'free' | 'paid'
+          stripe_customer_id?: string | null
+          stripe_subscription_id?: string | null
+          stripe_subscription_status?: string | null
+          current_period_end?: string | null
+        }
+        Update: Partial<{
+          name: string; admin_address: string; suspended: boolean
+          account_type: 'individual' | 'cooperative'; evm_nft_enabled: boolean
+          plan: 'free' | 'paid'
+          stripe_customer_id: string | null
+          stripe_subscription_id: string | null
+          stripe_subscription_status: string | null
+          current_period_end: string | null
+        }>
         Relationships: []
       }
       cooperative_members: {
@@ -120,6 +144,8 @@ export interface Database {
           evm_tx_hash: string | null
           evm_issuance_status: 'pending' | 'issued' | 'failed' | null
           evm_issued_at: string | null
+          gs1_link: string | null
+          energy_type: 'solar' | 'wind' | 'hydro' | 'biomass'
         }
         Insert: {
           cooperative_id: string; reading_id: string
@@ -137,6 +163,8 @@ export interface Database {
           evm_tx_hash?: string | null
           evm_issuance_status?: 'pending' | 'issued' | 'failed' | null
           evm_issued_at?: string | null
+          gs1_link?: string | null
+          energy_type?: 'solar' | 'wind' | 'hydro' | 'biomass'
         }
         Update: Partial<{
           cooperative_id: string; reading_id: string
@@ -155,6 +183,8 @@ export interface Database {
           evm_tx_hash: string | null
           evm_issuance_status: 'pending' | 'issued' | 'failed' | null
           evm_issued_at: string | null
+          gs1_link: string | null
+          energy_type: 'solar' | 'wind' | 'hydro' | 'biomass'
         }>
         Relationships: [{ foreignKeyName: 'certificates_reading_id_fkey'; columns: ['reading_id']; referencedRelation: 'readings'; referencedColumns: ['id'] }]
       }

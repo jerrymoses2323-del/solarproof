@@ -14,9 +14,14 @@ const config = {
     // crypto.ts targeted per issue #746 so mutations in computeReadingHash()
     // and verifyReadingSignature() are detected.
     'src/lib/crypto.ts',
+    // readings and certificates routes targeted per issue #897 so the
+    // mutation score baseline (>= 70%) is enforced for these critical routes.
+    'src/app/api/readings/route.ts',
+    'src/app/api/certificates/route.ts',
   ],
   // high/low kept at 90 per issue #97; break is configurable via
-  // MUTATION_THRESHOLD (default 70) per issue #756.
+  // MUTATION_THRESHOLD (default 70) per issue #756 and enforced for the
+  // readings/certificates baseline per issue #897.
   thresholds: { high: 90, low: 90, break: mutationThreshold },
   reporters: ['html', 'progress', 'json'],
   htmlReporter: { fileName: 'reports/mutation/index.html' },

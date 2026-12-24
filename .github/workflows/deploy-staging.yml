@@ -135,5 +135,31 @@ jobs:
           done
           echo "Staging health check failed" && exit 1
 
+      - name: Smoke test staging
+        id: smoke
+        env:
+          STAGING_URL: ${{ steps.deploy.outputs.url }}
+          SMOKE_TEST_METER_KEY: ${{ secrets.STAGING_TEST_METER_KEY }}
+        run: node scripts/smoke-test.mjs
+
+      - name: Notify Slack on smoke-test failure
+        if: failure() && steps.smoke.outcome == 'failure'
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          STAGING_URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SLACK_WEBHOOK_URL:-}" ]; then
+            echo "::warning::SLACK_WEBHOOK_URL not configured — skipping Slack notification"
+            exit 0
+          fi
+          payload=$(jq -n \
+            --arg url "$STAGING_URL" \
+            --arg run "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            '{text: ("❌ Staging smoke test failed for " + $url + " — production promotion blocked. Run: " + $run)}')
+          curl -sS -X POST -H 'Content-Type: application/json' \
+            --data "$payload" "$SLACK_WEBHOOK_URL"
+
       - name: Post staging URL to summary
+        if: success()
         run: echo "### 🚀 Staging deployed" >> $GITHUB_STEP_SUMMARY && echo "${{ steps.deploy.outputs.url }}" >> $GITHUB_STEP_SUMMARY

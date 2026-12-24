@@ -5,12 +5,15 @@ import { createServiceClient } from '@/lib/supabase'
 import { requireAuth, isAuthError } from '@/lib/auth'
 import { requireRole } from '@/lib/cooperative-rbac'
 
+const ENERGY_TYPES = ['solar', 'wind', 'hydro', 'biomass'] as const
+
 const RegisterSchema = z.object({
   name: z.string().trim().min(1).max(128),
   serial_number: z.string().trim().min(1).max(64),
   pubkey_hex: z.string().trim().length(64),
   meter_group: z.string().trim().max(64).optional().nullable(),
   tags: z.array(z.string().trim().max(32)).optional().default([]),
+  energy_type: z.enum(ENERGY_TYPES).optional().default('solar'),
 })
 
 /** Generate a unique meter API key: "mk_" + 32 random bytes as hex. */
@@ -58,7 +61,7 @@ export async function GET(req: NextRequest) {
   const db = createServiceClient()
   const { data, error } = await db
     .from('meters')
-    .select('id, name, serial_number, pubkey_hex, active, created_at, cooperative_id, meter_group, tags')
+    .select('id, name, serial_number, pubkey_hex, active, created_at, cooperative_id, meter_group, tags, energy_type')
     .eq('cooperative_id', auth.cooperativeId)
     .order('created_at', { ascending: false })
 
@@ -143,13 +146,17 @@ export async function POST(req: NextRequest) {
     .maybeSingle()
 
   if (existing) {
-    return NextResponse.json({ error: 'A meter with this public key already exists' }, { status: 409 })
+    return NextResponse.json(
+      { error: 'This public key is already registered to another meter' },
+      { status: 409 }
+    )
   }
 
   const { data, error } = await db
     .from('meters')
     .insert({
       ...parsed.data,
+      energy_type: parsed.data.energy_type,
       cooperative_id: auth.cooperativeId,
       active: true,
       api_key: generateApiKey(),
@@ -157,7 +164,16 @@ export async function POST(req: NextRequest) {
     .select()
     .single()
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error) {
+    // Handle race condition / global UNIQUE constraint violation on pubkey_hex
+    if (error.code === '23505') {
+      return NextResponse.json(
+        { error: 'This public key is already registered to another meter' },
+        { status: 409 }
+      )
+    }
+    return NextResponse.json({ error: error.message }, { status: 500 })
+  }
   // Return full row including api_key — only shown once at registration
   return NextResponse.json(data, { status: 201 })
 }

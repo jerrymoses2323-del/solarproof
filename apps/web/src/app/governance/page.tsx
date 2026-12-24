@@ -3,6 +3,7 @@
 
 import { useRef, useState } from 'react'
 import { useRouter, usePathname, useSearchParams } from 'next/navigation'
+import { useTranslations } from 'next-intl'
 import { Vote, Plus, Clock, CheckCircle, XCircle, Minus, ChevronDown, ChevronUp, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useWallet } from '@/hooks/useWallet'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -17,7 +18,7 @@ type PageSize = typeof PAGE_SIZES[number]
 // ── Types ──────────────────────────────────────────────────────────────────────
 
 type VoteChoice = 'for' | 'against' | 'abstain'
-type ProposalStatus = 'active' | 'passed' | 'rejected' | 'pending' | 'expired'
+type ProposalStatus = 'active' | 'passed' | 'rejected' | 'pending' | 'expired' | 'cancelled'
 
 interface Tally { for: number; against: number; abstain: number }
 
@@ -111,6 +112,7 @@ const STATUS_BADGE: Record<ProposalStatus, string> = {
   rejected: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300',
   pending: 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400',
   expired: 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400',
+  cancelled: 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400',
 }
 
 // ── Sub-components ─────────────────────────────────────────────────────────────
@@ -479,10 +481,12 @@ function Field({
 
 export default function GovernancePage() {
   const { connected } = useWallet()
+  const t = useTranslations('emptyStates.governance')
   const qc = useQueryClient()
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
+  const t = useTranslations('emptyStates.governance')
   const [showForm, setShowForm] = useState(false)
   const [tallyRefetching, setTallyRefetching] = useState(false)
   const toast = useToast()
@@ -686,8 +690,11 @@ export default function GovernancePage() {
         </section>
       )}
 
-      {!isLoading && !error && active.length === 0 && closed.length === 0 && (
+      {!isLoading && !error && total === 0 && active.length === 0 && closed.length === 0 && (
         <GovernanceEmptyState
+          heading={t('heading')}
+          description={t('description')}
+          ctaLabel={t('cta')}
           onCreateProposal={() => {
             setShowForm(true)
             if (typeof document !== 'undefined') {

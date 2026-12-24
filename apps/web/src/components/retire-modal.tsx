@@ -44,12 +44,13 @@ export function RetireModal({
   const inFlightRef = useRef(false)
 
   // Trap focus inside the dialog, close on Escape (unless submitting), and
-  // restore focus to the trigger element on unmount.
+  // restore focus to the trigger element on unmount. Focus lands on the first
+  // focusable element inside the dialog (the close button) when it opens.
   const dialogRef = useFocusTrap<HTMLDivElement>({
     onEscape: () => {
       if (!submitting) onClose()
     },
-    initialFocusRef: inputRef,
+    escapeEnabled: !submitting,
   })
 
   async function handleSubmit(e: React.FormEvent) {

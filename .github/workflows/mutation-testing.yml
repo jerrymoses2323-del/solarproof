@@ -113,18 +113,63 @@ jobs:
           path: packages/stellar/reports/mutation/
           retention-days: 30
 
-      # Also run Stryker for the web app's critical API routes.
-      - name: Run Stryker (apps/web)
+      # Run Stryker for the web app's critical API routes (readings + certificates).
+      # The break threshold (70) is configured in apps/web/stryker.config.mjs, so
+      # Stryker exits non-zero when the mutation score drops below 70%.
+      - name: Run Stryker (apps/web API routes)
         working-directory: apps/web
-        run: npx stryker run --concurrency 1
+        run: |
+          npx stryker run \
+            --mutate 'src/app/api/readings/route.ts,src/app/api/certificates/route.ts' \
+            --concurrency 1
 
-      - name: Upload Stryker report (apps/web)
+      - name: Upload Stryker report (apps/web API routes)
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: stryker-report-web
+          name: stryker-report-web-api-routes
           path: apps/web/reports/mutation/
           retention-days: 30
+
+      # Enforce the documented 70% mutation score baseline for the readings and
+      # certificates API routes. Stryker's break threshold already fails the
+      # step above, but we also verify the JSON report explicitly so the
+      # baseline is enforced even if the config is changed.
+      - name: Check mutation score baseline (>= 70%)
+        if: always()
+        working-directory: apps/web
+        run: |
+          python3 -c "
+          import glob, json, sys
+          files = glob.glob('reports/mutation/mutation.json')
+          if not files:
+              print('FAIL: mutation report not found', file=sys.stderr)
+              sys.exit(1)
+          data = json.load(open(files[0]))
+          files_data = data.get('files', {})
+          total = 0
+          killed = 0
+          for path, info in files_data.items():
+              if not (path.endswith('api/readings/route.ts') or path.endswith('api/certificates/route.ts')):
+                  continue
+              for mutant in info.get('mutants', []):
+                  total += 1
+                  if mutant.get('status') in ('Killed', 'Timeout'):
+                      killed += 1
+          if total == 0:
+              print('FAIL: no mutants found for readings/certificates routes', file=sys.stderr)
+              sys.exit(1)
+          score = killed / total * 100
+          print(f'Mutants total : {total}')
+          print(f'Mutants killed: {killed}')
+          print(f'Mutation score: {score:.1f}%')
+          print('Threshold     : >= 70%')
+          if score < 70:
+              print('FAIL: mutation score below 70% baseline', file=sys.stderr)
+              sys.exit(1)
+          print('PASS: mutation score meets 70% baseline')
+          "
+=======
 
       # Run Stryker scoped to the crypto module. The break threshold (85) is
       # configured in apps/web/stryker.config.mjs so Stryker exits non-zero

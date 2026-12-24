@@ -16,7 +16,9 @@ use soroban_sdk::{
 };
 
 const VOTING_PERIOD: u32 = 100;
-const EXECUTE_TIMELOCK: u32 = 8_640;
+/// Voting period in seconds (10 s per ledger) — satisfies the ledger-timestamp
+/// deadline enforced by finalize().
+const VOTING_PERIOD_SECONDS: u64 = 1_010;
 
 /// Shared test setup: deploys the contract with a low quorum (1 bps = 0.01%) so
 /// tests that want quorum met can meet it easily, and tests that test quorum
@@ -28,7 +30,7 @@ fn setup() -> (Env, soroban_sdk::Address, CommunityGovernanceClient<'static>) {
     let client = CommunityGovernanceClient::new(&env, &id);
     let admin = soroban_sdk::Address::generate(&env);
     // quorum_bps=1 (0.01%) — easily met; threshold=51% (default)
-    client.initialize(&admin, &1_u32, &VOTING_PERIOD);
+    client.initialize(&admin, &1_u32, &VOTING_PERIOD, &0_u64);
     (env, admin, client)
 }
 
@@ -57,6 +59,8 @@ fn tally_three_for_one_against() {
     // Advance past voting period and finalize
     env.ledger()
         .with_mut(|l| l.sequence_number += VOTING_PERIOD + 1);
+    env.ledger()
+        .with_mut(|l| l.timestamp += VOTING_PERIOD_SECONDS);
     client.finalize(&pid);
 
     let proposal = client.get_proposal(&pid).unwrap();
@@ -89,6 +93,8 @@ fn tally_tie_results_in_rejection() {
 
     env.ledger()
         .with_mut(|l| l.sequence_number += VOTING_PERIOD + 1);
+    env.ledger()
+        .with_mut(|l| l.timestamp += VOTING_PERIOD_SECONDS);
     client.finalize(&pid);
 
     let proposal = client.get_proposal(&pid).unwrap();
@@ -116,6 +122,8 @@ fn tally_tie_cannot_execute() {
 
     env.ledger()
         .with_mut(|l| l.sequence_number += VOTING_PERIOD + 1);
+    env.ledger()
+        .with_mut(|l| l.timestamp += VOTING_PERIOD_SECONDS);
     client.finalize(&pid);
 
     // Must panic — tied/rejected proposal cannot execute
@@ -140,7 +148,7 @@ fn tally_quorum_not_met_rejects_proposal() {
     // quorum_bps=10000 means total*10000 >= 10000, i.e. total >= 1, which IS
     // always met when there's at least one vote.  Instead we test the threshold
     // path: cast exactly half the votes so yes_votes/total < threshold → Rejected.
-    client.initialize(&admin, &5_000_u32, &VOTING_PERIOD);
+    client.initialize(&admin, &5_000_u32, &VOTING_PERIOD, &0_u64);
 
     let proposer = soroban_sdk::Address::generate(&env);
     let pid = client.propose(&proposer, &s(&env, "Quorum test"), &s(&env, "Desc"));
@@ -151,6 +159,8 @@ fn tally_quorum_not_met_rejects_proposal() {
 
     env.ledger()
         .with_mut(|l| l.sequence_number += VOTING_PERIOD + 1);
+    env.ledger()
+        .with_mut(|l| l.timestamp += VOTING_PERIOD_SECONDS);
     client.finalize(&pid);
 
     let proposal = client.get_proposal(&pid).unwrap();
@@ -170,7 +180,7 @@ fn tally_quorum_not_met_blocks_execution() {
     let id = env.register(CommunityGovernance, ());
     let client = CommunityGovernanceClient::new(&env, &id);
     let admin = soroban_sdk::Address::generate(&env);
-    client.initialize(&admin, &5_000_u32, &VOTING_PERIOD);
+    client.initialize(&admin, &5_000_u32, &VOTING_PERIOD, &0_u64);
 
     let proposer = soroban_sdk::Address::generate(&env);
     let pid = client.propose(&proposer, &s(&env, "Quorum test"), &s(&env, "Desc"));
@@ -180,6 +190,8 @@ fn tally_quorum_not_met_blocks_execution() {
 
     env.ledger()
         .with_mut(|l| l.sequence_number += VOTING_PERIOD + 1);
+    env.ledger()
+        .with_mut(|l| l.timestamp += VOTING_PERIOD_SECONDS);
     client.finalize(&pid);
 
     // Must panic — quorum/threshold not met means no execution
@@ -205,6 +217,8 @@ fn tally_quorum_met_majority_for_executes() {
 
     env.ledger()
         .with_mut(|l| l.sequence_number += VOTING_PERIOD + 1);
+    env.ledger()
+        .with_mut(|l| l.timestamp += VOTING_PERIOD_SECONDS);
     client.finalize(&pid);
 
     assert_eq!(
@@ -212,9 +226,9 @@ fn tally_quorum_met_majority_for_executes() {
         ProposalStatus::Passed
     );
 
-    // Advance past execution timelock
+    // Advance past execution timelock (ledger timestamp; delay is 0 s here)
     env.ledger()
-        .with_mut(|l| l.sequence_number += EXECUTE_TIMELOCK);
+        .with_mut(|l| l.timestamp += 1_u64);
     client.execute(&pid);
 
     assert_eq!(
@@ -241,10 +255,12 @@ fn tally_vote_counts_preserved_after_execution() {
 
     env.ledger()
         .with_mut(|l| l.sequence_number += VOTING_PERIOD + 1);
+    env.ledger()
+        .with_mut(|l| l.timestamp += VOTING_PERIOD_SECONDS);
     client.finalize(&pid);
 
     env.ledger()
-        .with_mut(|l| l.sequence_number += EXECUTE_TIMELOCK);
+        .with_mut(|l| l.timestamp += 1_u64);
     client.execute(&pid);
 
     let proposal = client.get_proposal(&pid).unwrap();
@@ -363,4 +379,92 @@ proptest! {
         prop_assert!(yes_weight >= 0, "yes_weight must be non-negative");
         prop_assert!(no_weight >= 0, "no_weight must be non-negative");
     }
+}
+
+// ---------------------------------------------------------------------------
+// Issue #835: get_voter_count() view
+//
+// Acceptance criteria:
+//   - get_voter_count(proposal_id) counts set bits in the bitmap
+//   - Read-only; no state mutation
+//   - Gas-bounded by MAX_BITMAP_WORDS constant
+//   - Unit test for 0, 1, N voters
+// ---------------------------------------------------------------------------
+
+/// No votes cast → voter count is 0.
+#[test]
+fn voter_count_zero_voters() {
+    let (env, _admin, client) = setup();
+    let proposer = soroban_sdk::Address::generate(&env);
+
+    let pid = client.propose(&proposer, &s(&env, "No votes"), &s(&env, "Desc"));
+
+    assert_eq!(
+        client.get_voter_count(&pid),
+        0,
+        "proposal with no votes should report 0 voters"
+    );
+}
+
+/// A single vote → voter count is 1.
+#[test]
+fn voter_count_single_voter() {
+    let (env, _admin, client) = setup();
+    let proposer = soroban_sdk::Address::generate(&env);
+
+    let pid = client.propose(&proposer, &s(&env, "One vote"), &s(&env, "Desc"));
+    client.vote(&soroban_sdk::Address::generate(&env), &pid, &true);
+
+    assert_eq!(
+        client.get_voter_count(&pid),
+        1,
+        "proposal with one vote should report 1 voter"
+    );
+}
+
+/// N voters (spanning multiple bitmap words) → voter count is N.
+#[test]
+fn voter_count_many_voters_spans_bitmap_words() {
+    let (env, _admin, client) = setup();
+    let proposer = soroban_sdk::Address::generate(&env);
+
+    let pid = client.propose(&proposer, &s(&env, "Many votes"), &s(&env, "Desc"));
+
+    // 200 voters exceeds a single 128-bit word, exercising multiple words.
+    let n: u32 = 200;
+    for i in 0..n {
+        let for_vote = i % 2 == 0;
+        client.vote(&soroban_sdk::Address::generate(&env), &pid, &for_vote);
+    }
+
+    assert_eq!(
+        client.get_voter_count(&pid),
+        n,
+        "proposal with {n} unique voters should report {n}"
+    );
+}
+
+/// get_voter_count is a pure view: calling it does not mutate proposal state
+/// or the vote tallies.
+#[test]
+fn voter_count_is_read_only() {
+    let (env, _admin, client) = setup();
+    let proposer = soroban_sdk::Address::generate(&env);
+
+    let pid = client.propose(&proposer, &s(&env, "Read only"), &s(&env, "Desc"));
+    for _ in 0..3 {
+        client.vote(&soroban_sdk::Address::generate(&env), &pid, &true);
+    }
+    client.vote(&soroban_sdk::Address::generate(&env), &pid, &false);
+
+    let before = client.get_proposal(&pid).unwrap();
+    let count_first = client.get_voter_count(&pid);
+    let count_second = client.get_voter_count(&pid);
+    let after = client.get_proposal(&pid).unwrap();
+
+    assert_eq!(count_first, 4);
+    assert_eq!(count_first, count_second, "repeated calls must be stable");
+    assert_eq!(before.yes_votes, after.yes_votes);
+    assert_eq!(before.no_votes, after.no_votes);
+    assert_eq!(before.status, after.status);
 }

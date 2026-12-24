@@ -72,6 +72,10 @@ export async function checkA11y(
     builder = builder.disableRules(options.disableRules)
   }
 
+  if (options.include) {
+    builder = builder.include(options.include)
+  }
+
   const results = await builder.analyze()
 
   const accepted: Record<string, string> = {

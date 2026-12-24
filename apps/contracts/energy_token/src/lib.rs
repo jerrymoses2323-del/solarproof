@@ -10,6 +10,15 @@
 //! | `admin` | Set at initialisation; can rotate the `minter` address. |
 //! | `minter` | The only address authorised to call `mint()`. Should be the SolarProof API keypair. |
 //!
+//! ## Storage durability (issue #832)
+//! Per-address **balances** are stored in *permanent* ledger entries
+//! (`env.storage().permanent()`), so a holder's certificate balance can never
+//! expire — token balances must outlive any TTL/rent-extension window.
+//! Allowances and the retired-address flag remain *persistent* entries, which
+//! is acceptable because both are revocable operator state rather than
+//! holder-owned value; the daily TTL-extension job keeps them alive.
+//! The decision is recorded in `docs/adr/011-permanent-balance-storage.md`.
+//!
 //! ## Invariants
 //! 1. `total_supply() == total_minted - total_burned` at all times.
 //! 2. No address can hold a negative balance.
@@ -58,8 +67,14 @@ pub enum DataKey {
     Paused,
     /// Allowance: (from, spender) -> i128
     Allowance(Address, Address),
+    /// Allowance expiry: (from, spender) -> u64 (ledger timestamp, seconds)
+    AllowanceExpiry(Address, Address),
     /// Retired: address -> bool
     Retired(Address),
+    /// Pending upgrade: wasm hash proposed by the admin.
+    PendingUpgradeHash,
+    /// Ledger timestamp at which the pending upgrade was proposed.
+    PendingUpgradeAt,
 }
 
 #[contract]
@@ -119,8 +134,9 @@ impl EnergyToken {
     /// ```
     #[must_use]
     pub fn balance(env: Env, account: Address) -> i128 {
+        // Permanent storage: balances must never expire (issue #832).
         env.storage()
-            .persistent()
+            .permanent()
             .get(&(symbol_short!("balance"), account))
             .unwrap_or(0)
     }
@@ -160,9 +176,12 @@ impl EnergyToken {
     // ── SEP-41 allowance / approve ───────────────────────────────────────────
 
     /// Returns the amount `spender` is allowed to spend on behalf of `from`.
-    /// Returns `0` if no allowance has been set.
+    /// Returns `0` if no allowance has been set or if the allowance has expired.
     #[must_use]
     pub fn allowance(env: Env, from: Address, spender: Address) -> i128 {
+        if Self::is_allowance_expired(&env, &from, &spender) {
+            return 0;
+        }
         env.storage()
             .persistent()
             .get(&DataKey::Allowance(from, spender))
@@ -211,6 +230,15 @@ impl EnergyToken {
         Ok(())
     }
 
+    /// Returns the expiry timestamp of the allowance granted by `from` to
+    /// `spender`, or `None` if the allowance has no expiry.
+    #[must_use]
+    pub fn allowance_expiry(env: Env, from: Address, spender: Address) -> Option<u64> {
+        env.storage()
+            .persistent()
+            .get(&DataKey::AllowanceExpiry(from, spender))
+    }
+
     /// Transfer `amount` tokens from `from` to `to` using caller's allowance.
     ///
     /// # Arguments
@@ -226,6 +254,7 @@ impl EnergyToken {
     /// * `"amount must be positive"` if `amount <= 0`.
     /// * `"contract is paused"` if the contract is paused.
     /// * `"token is retired"` if `from` has been retired.
+    /// * `"allowance expired"` if the allowance's expiry timestamp has been reached.
     /// * `"insufficient allowance"` if `spender`'s allowance is less than `amount`.
     /// * `"insufficient balance"` if `from` has fewer tokens than `amount`.
     ///
@@ -265,6 +294,7 @@ impl EnergyToken {
     /// # Panics
     /// * `"amount must be positive"` if `amount <= 0`.
     /// * `"contract is paused"` if the contract is paused.
+    /// * `"allowance expired"` if the allowance's expiry timestamp has been reached.
     /// * `"insufficient allowance"` if `spender`'s allowance is less than `amount`.
     /// * `"insufficient balance"` if `from` has fewer tokens than `amount`.
     ///
@@ -323,9 +353,10 @@ impl EnergyToken {
         Self::require_not_paused(&env);
 
         let key = (symbol_short!("balance"), to.clone());
-        let bal: i128 = env.storage().persistent().get(&key).unwrap_or(0);
+        // Permanent storage: balances must never expire (issue #832).
+        let bal: i128 = env.storage().permanent().get(&key).unwrap_or(0);
         let new_bal = bal.checked_add(amount).ok_or(ContractError::Overflow)?;
-        env.storage().persistent().set(&key, &new_bal);
+        env.storage().permanent().set(&key, &new_bal);
 
         let total: i128 = env
             .storage()
@@ -515,6 +546,145 @@ impl EnergyToken {
             .unwrap_or(false)
     }
 
+    // ── Upgrade path (admin-gated, timelocked) ───────────────────────────────
+
+    /// Propose a contract upgrade to `new_wasm_hash`. Admin-only.
+    ///
+    /// The proposal becomes executable once [`UPGRADE_TIMELOCK_SECS`] (24 h)
+    /// have elapsed since the proposal timestamp. Proposing again replaces any
+    /// previously pending proposal and restarts the timelock.
+    ///
+    /// # Arguments
+    /// * `new_wasm_hash` — hash of the new contract WASM already uploaded to the ledger.
+    ///
+    /// # Authorization
+    /// Requires `admin` authorisation.
+    ///
+    /// # Panics
+    /// * `"not initialized"` if the contract has not been initialised.
+    ///
+    /// # Events
+    /// Emits `(topic: "upg_prop", data: (new_wasm_hash, executable_at))`.
+    pub fn propose_upgrade(env: Env, new_wasm_hash: BytesN<32>) {
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .expect("not initialized");
+        admin.require_auth();
+
+        let now = env.ledger().timestamp();
+        let executable_at = now.saturating_add(UPGRADE_TIMELOCK_SECS);
+        env.storage()
+            .instance()
+            .set(&DataKey::PendingUpgradeHash, &new_wasm_hash);
+        env.storage()
+            .instance()
+            .set(&DataKey::PendingUpgradeAt, &now);
+        env.events().publish(
+            (symbol_short!("upg_prop"),),
+            (new_wasm_hash, executable_at),
+        );
+    }
+
+    /// Cancel a pending upgrade proposal. Admin-only.
+    ///
+    /// # Authorization
+    /// Requires `admin` authorisation.
+    ///
+    /// # Panics
+    /// * `"not initialized"` if the contract has not been initialised.
+    /// * `"no pending upgrade"` if there is no pending proposal.
+    ///
+    /// # Events
+    /// Emits `(topic: "upg_cncl", data: admin)`.
+    pub fn cancel_upgrade(env: Env) {
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .expect("not initialized");
+        admin.require_auth();
+        assert!(
+            env.storage().instance().has(&DataKey::PendingUpgradeHash),
+            "no pending upgrade"
+        );
+        env.storage().instance().remove(&DataKey::PendingUpgradeHash);
+        env.storage().instance().remove(&DataKey::PendingUpgradeAt);
+        env.events().publish((symbol_short!("upg_cncl"),), admin);
+    }
+
+    /// Execute a previously proposed contract upgrade. Admin-only.
+    ///
+    /// The `new_wasm_hash` must match the pending proposal and at least
+    /// [`UPGRADE_TIMELOCK_SECS`] (24 h) must have elapsed since it was proposed.
+    ///
+    /// # Arguments
+    /// * `new_wasm_hash` — hash of the new contract WASM; must equal the pending proposal.
+    ///
+    /// # Authorization
+    /// Requires `admin` authorisation.
+    ///
+    /// # Panics
+    /// * `"not initialized"` if the contract has not been initialised.
+    /// * `"no pending upgrade"` if no upgrade has been proposed.
+    /// * `"upgrade hash mismatch"` if `new_wasm_hash` differs from the pending proposal.
+    /// * `"upgrade timelock not elapsed"` if fewer than 24 h have passed since the proposal.
+    ///
+    /// # Events
+    /// Emits `(topic: "upgraded", data: new_wasm_hash)`.
+    pub fn upgrade(env: Env, new_wasm_hash: BytesN<32>) {
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .expect("not initialized");
+        admin.require_auth();
+
+        let pending_hash: BytesN<32> = env
+            .storage()
+            .instance()
+            .get(&DataKey::PendingUpgradeHash)
+            .expect("no pending upgrade");
+        assert!(pending_hash == new_wasm_hash, "upgrade hash mismatch");
+
+        let proposed_at: u64 = env
+            .storage()
+            .instance()
+            .get(&DataKey::PendingUpgradeAt)
+            .expect("no pending upgrade");
+        let now = env.ledger().timestamp();
+        assert!(
+            now >= proposed_at.saturating_add(UPGRADE_TIMELOCK_SECS),
+            "upgrade timelock not elapsed"
+        );
+
+        env.storage().instance().remove(&DataKey::PendingUpgradeHash);
+        env.storage().instance().remove(&DataKey::PendingUpgradeAt);
+
+        env.events()
+            .publish((symbol_short!("upgraded"),), new_wasm_hash.clone());
+        env.deployer().update_current_contract_wasm(new_wasm_hash);
+    }
+
+    /// Returns the pending upgrade hash and the timestamp at which it was
+    /// proposed, or `None` if no upgrade is pending.
+    #[must_use]
+    pub fn pending_upgrade(env: Env) -> Option<(BytesN<32>, u64)> {
+        let hash: Option<BytesN<32>> = env
+            .storage()
+            .instance()
+            .get(&DataKey::PendingUpgradeHash);
+        let proposed_at: Option<u64> = env
+            .storage()
+            .instance()
+            .get(&DataKey::PendingUpgradeAt);
+        match (hash, proposed_at) {
+            (Some(h), Some(t)) => Some((h, t)),
+            _ => None,
+        }
+    }
+
     /// Returns the admin address.
     ///
     /// # Panics
@@ -552,12 +722,13 @@ impl EnergyToken {
             "already retired"
         );
         let key = (symbol_short!("balance"), account.clone());
-        let bal: i128 = env.storage().persistent().get(&key).unwrap_or(0);
+        // Permanent storage: balances must never expire (issue #832).
+        let bal: i128 = env.storage().permanent().get(&key).unwrap_or(0);
         assert!(bal >= amount, "insufficient balance");
         assert!(amount > 0, "amount must be positive");
 
         let new_bal = bal.checked_sub(amount).unwrap_or(0);
-        env.storage().persistent().set(&key, &new_bal);
+        env.storage().permanent().set(&key, &new_bal);
 
         if bal == amount {
             env.storage()
@@ -574,11 +745,12 @@ impl EnergyToken {
 
     fn mint_internal(env: &Env, to: &Address, amount: i128) {
         let key = (symbol_short!("balance"), to.clone());
-        let bal: i128 = env.storage().persistent().get(&key).unwrap_or(0);
+        // Permanent storage: balances must never expire (issue #832).
+        let bal: i128 = env.storage().permanent().get(&key).unwrap_or(0);
         let new_bal = bal
             .checked_add(amount)
             .unwrap_or_else(|| panic!("overflow: balance"));
-        env.storage().persistent().set(&key, &new_bal);
+        env.storage().permanent().set(&key, &new_bal);
 
         let total: i128 = env
             .storage()
@@ -625,23 +797,25 @@ impl EnergyToken {
         }
         #[allow(clippy::similar_names)] // `fb`/`tb` are from/to balances.
         let fk = (symbol_short!("balance"), from.clone());
-        let fb: i128 = env.storage().persistent().get(&fk).expect("no balance");
+        // Permanent storage for both balance entries (issue #832).
+        let fb: i128 = env.storage().permanent().get(&fk).expect("no balance");
         assert!(fb >= amount, "insufficient balance");
         let tk = (symbol_short!("balance"), to.clone());
-        let tb: i128 = env.storage().persistent().get(&tk).unwrap_or(0);
+        let tb: i128 = env.storage().permanent().get(&tk).unwrap_or(0);
         let new_fb = fb.checked_sub(amount).ok_or(ContractError::Overflow)?;
         let new_tb = tb.checked_add(amount).ok_or(ContractError::Overflow)?;
-        env.storage().persistent().set(&fk, &new_fb);
-        env.storage().persistent().set(&tk, &new_tb);
+        env.storage().permanent().set(&fk, &new_fb);
+        env.storage().permanent().set(&tk, &new_tb);
         Ok(())
     }
 
     fn deduct_balance(env: &Env, from: &Address, amount: i128) -> Result<(), ContractError> {
         let key = (symbol_short!("balance"), from.clone());
-        let bal: i128 = env.storage().persistent().get(&key).expect("no balance");
+        // Permanent storage: balances must never expire (issue #832).
+        let bal: i128 = env.storage().permanent().get(&key).expect("no balance");
         assert!(bal >= amount, "insufficient balance");
         let new_bal = bal.checked_sub(amount).ok_or(ContractError::Overflow)?;
-        env.storage().persistent().set(&key, &new_bal);
+        env.storage().permanent().set(&key, &new_bal);
         Ok(())
     }
 
@@ -1908,6 +2082,71 @@ mod tests {
         assert_eq!(client.balance(&holder), 0);
         assert_eq!(client.total_supply(), 0);
     }
+
+    // ── permanent balance storage tests (issue #832) ─────────────────────────
+
+    /// A minted balance lives in *permanent* storage, not persistent storage,
+    /// so it can never be garbage-collected by ledger-entry TTL expiry.
+    #[test]
+    fn test_balance_entry_lives_in_permanent_storage() {
+        use soroban_sdk::testutils::storage::{Permanent, Persistent};
+
+        let (env, client) = setup();
+        let holder = Address::generate(&env);
+        client.mint(&holder, &1_000_000_i128);
+
+        let key = (symbol_short!("balance"), holder.clone());
+        let contract_id = client.address.clone();
+
+        let permanent: Option<i128> = env.as_contract(&contract_id, || {
+            env.storage().permanent().get(&key)
+        });
+        assert_eq!(
+            permanent,
+            Some(1_000_000_i128),
+            "balance entry must be present in permanent storage"
+        );
+
+        let persistent: Option<i128> = env.as_contract(&contract_id, || {
+            env.storage().persistent().get(&key)
+        });
+        assert!(
+            persistent.is_none(),
+            "balance entry must not be written to (expirable) persistent storage"
+        );
+    }
+
+    /// Integration-style TTL survival check: the balance remains readable after
+    /// the ledger advances far beyond the persistent-entry extension window
+    /// (30 days ≈ 518 400 ledgers at 5 s close time, plus margin).
+    #[test]
+    fn test_balance_survives_ttl_window() {
+        use soroban_sdk::testutils::Ledger;
+
+        let (env, client) = setup();
+        let holder = Address::generate(&env);
+        client.mint(&holder, &12_500_000_i128); // 1.25 kWh
+
+        // Advance well past the 30-day extension target used by the
+        // ttl-extend cron (EXTEND_TO_LEDGERS ≈ 518 400 ledgers).
+        env.ledger()
+            .with_mut(|l| l.sequence_number += 600_000);
+        env.ledger()
+            .with_mut(|l| l.timestamp += 3_000_000);
+
+        assert_eq!(
+            client.balance(&holder),
+            12_500_000_i128,
+            "permanent balance must survive the TTL extension window without any cron bump"
+        );
+        assert_eq!(client.total_supply(), 12_500_000_i128);
+
+        // Transfers still work against the survived entry.
+        let recipient = Address::generate(&env);
+        client.transfer(&holder, &recipient, &2_500_000_i128);
+        assert_eq!(client.balance(&holder), 10_000_000_i128);
+        assert_eq!(client.balance(&recipient), 2_500_000_i128);
+    }
 }
 
 #[cfg(test)]
@@ -1921,3 +2160,7 @@ mod storage_cost_tests;
 #[cfg(test)]
 #[allow(clippy::pedantic)]
 mod option_none_edge_cases_test;
+
+#[cfg(test)]
+#[allow(clippy::pedantic)]
+mod allowance_expiry_tests;
