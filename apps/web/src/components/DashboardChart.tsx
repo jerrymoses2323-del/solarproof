@@ -313,6 +313,28 @@ function DashboardChartContent() {
               <LazyAreaChart data={data} colors={CHART_COLORS} />
             </div>
 
+            {/* High-contrast / forced-colors safeguards: keep chart strokes and text visible */}
+            <style>{`
+              @media (forced-colors: active) {
+                .dashboard-chart svg {
+                  forced-color-adjust: none;
+                }
+                .dashboard-chart .recharts-area-area {
+                  fill: CanvasText !important;
+                  fill-opacity: 0.25 !important;
+                }
+                .dashboard-chart .recharts-area-curve {
+                  stroke: CanvasText !important;
+                }
+                .dashboard-chart .recharts-cartesian-grid line {
+                  stroke: GrayText !important;
+                }
+                .dashboard-chart .recharts-cartesian-axis-tick-value {
+                  fill: CanvasText !important;
+                }
+              }
+            `}</style>
+
             {/* Visually hidden data table fallback for screen readers */}
             <div className="sr-only">
               <table aria-describedby="live-generation-desc">
@@ -363,7 +385,7 @@ function DashboardChartContent() {
             <div
               id="live-generation-legend-visual"
               aria-label="Chart legend"
-              className="mt-3 flex items-center gap-4 text-xs text-gray-600 dark:text-gray-400"
+              className="dashboard-chart-legend mt-3 flex items-center gap-4 text-xs text-gray-600 dark:text-gray-400"
             >
               {legendItems.map((item, idx) => (
                 <div key={item.value} className="flex items-center gap-1.5">
@@ -390,7 +412,7 @@ function DashboardChartContent() {
               <p className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">No readings loaded yet.</p>
             ) : (
               <table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-700">
-                <caption className="sr-only">Energy readings — kilowatt-hours by time</caption>
+                <caption className="sr-only">Energy readings — kilowatt-hours by time. Total: {totalEnergy.toFixed(3)} kWh.</caption>
                 <thead>
                   <tr>
                     <th scope="col" className="py-2 pr-4 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Time</th>
@@ -429,6 +451,16 @@ export function DashboardChart() {
   return (
     <ErrorBoundary inline label="Dashboard chart">
       <DashboardChartContent />
+      <style>{`
+        @media (forced-colors: active) {
+          .dashboard-chart-legend svg {
+            forced-color-adjust: none;
+          }
+          .dashboard-chart-legend svg rect {
+            stroke: CanvasText !important;
+          }
+        }
+      `}</style>
     </ErrorBoundary>
   )
 }

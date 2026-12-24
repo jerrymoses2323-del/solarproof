@@ -15,6 +15,20 @@ const THEME_OPTIONS: { value: ThemePreference; label: string; icon: typeof Sun }
   { value: 'system', label: 'System', icon: Monitor }
 ]
 
+type ThemePreference = 'light' | 'dark' | 'system'
+
+const THEME_STORAGE_KEY = 'solarproof:theme'
+
+const THEME_OPTIONS: { value: ThemePreference; label: string; icon: typeof Sun }[] = [
+  { value: 'light', label: 'Light', icon: Sun },
+  { value: 'dark', label: 'Dark', icon: Moon },
+  { value: 'system', label: 'System', icon: Monitor }
+]
+
+function isThemePreference(value: unknown): value is ThemePreference {
+  return value === 'light' || value === 'dark' || value === 'system'
+}
+
 type NotificationPreferences = {
   inApp: boolean
   email: boolean
@@ -49,7 +63,18 @@ export default function SettingsPage() {
   const { theme, resolvedTheme, setTheme } = useTheme()
   const [mounted, setMounted] = useState(false)
   const [filtersReset, setFiltersReset] = useState(false)
+  const [storedTheme, setStoredTheme] = useState<ThemePreference | null>(null)
   useEffect(() => setMounted(true), [])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    try {
+      const raw = window.localStorage.getItem(THEME_STORAGE_KEY)
+      if (isThemePreference(raw)) setStoredTheme(raw)
+    } catch {
+      // localStorage may be unavailable (e.g. private mode); fall back to next-themes state
+    }
+  }, [])
 
   const isDark = mounted && resolvedTheme === 'dark'
   const currentTheme: ThemePreference =
@@ -239,6 +264,9 @@ export default function SettingsPage() {
               })}
             </div>
           </div>
+          <p className="mt-3 text-xs text-gray-500 dark:text-gray-400" data-testid="theme-current">
+            Current preference: {mounted ? THEME_OPTIONS.find((o) => o.value === currentTheme)?.label : '—'}
+          </p>
         </section>
 
         {/* Notifications - Issue #121: Real-time certificate alerts */}

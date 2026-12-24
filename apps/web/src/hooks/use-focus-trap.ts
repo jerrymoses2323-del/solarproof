@@ -46,6 +46,11 @@ export interface UseFocusTrapOptions {
   initialFocusRef?: RefObject<HTMLElement | null>;
   /** Whether to restore focus to the trigger element on unmount. Defaults to true. */
   restoreFocus?: boolean;
+  /**
+   * When true, initial focus always lands on the first focusable element inside
+   * the container, even if `initialFocusRef` is provided. Defaults to false.
+   */
+  focusFirstFocusable?: boolean;
 }
 
 /**
@@ -81,12 +86,14 @@ export function useFocusTrap<T extends HTMLElement = HTMLElement>(
   const triggerRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
   const initialFocusRefRef = useRef(initialFocusRef);
+  const focusFirstFocusableRef = useRef(focusFirstFocusable);
 
   // Keep latest callbacks/refs without re-running the effect.
   useEffect(() => {
     onCloseRef.current = onClose;
     initialFocusRefRef.current = initialFocusRef;
-  }, [onClose, initialFocusRef]);
+    focusFirstFocusableRef.current = focusFirstFocusable;
+  }, [onClose, initialFocusRef, focusFirstFocusable]);
 
   useEffect(() => {
     if (!active) return;
@@ -105,7 +112,6 @@ export function useFocusTrap<T extends HTMLElement = HTMLElement>(
         preferred.focus();
         return;
       }
-      const focusable = getFocusableElements(container);
       if (focusable.length > 0) {
         focusable[0].focus();
       } else {
