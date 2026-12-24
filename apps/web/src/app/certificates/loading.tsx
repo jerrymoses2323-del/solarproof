@@ -15,7 +15,7 @@ export default function CertificatesLoading() {
       </header>
 
       <div aria-busy="true" aria-label="Loading certificates">
-        <CertificateTableSkeleton rows={10} />
+        <CertificateTableSkeleton rows={20} />
       </div>
     </div>
   )

@@ -99,7 +99,7 @@ export function CertificateRowSkeleton({ cols = 5 }: { cols?: number }) {
 }
 
 /** Skeleton for the certificate table — header plus N skeleton rows */
-export function CertificateTableSkeleton({ rows = 6 }: { rows?: number }) {
+export function CertificateTableSkeleton({ rows = 20 }: { rows?: number }) {
   return (
     <div
       aria-busy="true"
