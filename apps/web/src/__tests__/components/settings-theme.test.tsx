@@ -4,6 +4,8 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import SettingsPage from '@/app/settings/page'
 
+const THEME_STORAGE_KEY = 'solarproof:theme'
+
 const setTheme = vi.fn()
 let resolvedTheme = 'light'
 let theme = 'system'
@@ -89,26 +91,58 @@ describe('SettingsPage theme control', () => {
     expect(setTheme).toHaveBeenCalledWith('system')
   })
 
-  it('persists the selected theme to localStorage and restores it on remount', () => {
+  it('persists the selected preference under solarproof:theme across a reload', () => {
     theme = 'light'
     resolvedTheme = 'light'
     const { unmount } = render(<SettingsPage />)
 
-    const button = screen.getByRole('button', { name: 'Switch to dark mode' })
-    fireEvent.click(button)
-
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to dark mode' }))
     expect(setTheme).toHaveBeenLastCalledWith('dark')
-    expect(window.localStorage.getItem('solarproof:theme')).toBe('dark')
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark')
 
     unmount()
 
-    // Simulate a fresh page load where the stored preference is applied
-    theme = window.localStorage.getItem('solarproof:theme') ?? 'system'
+    // Simulate a reload: the stored preference is read back and applied.
+    theme = window.localStorage.getItem(THEME_STORAGE_KEY) ?? 'system'
     resolvedTheme = theme === 'dark' ? 'dark' : 'light'
-
     render(<SettingsPage />)
 
-    const restored = screen.getByRole('button', { name: 'Switch to system mode' })
-    expect(restored.getAttribute('aria-pressed')).toBe('true')
+    const button = screen.getByRole('button', { name: 'Switch to system mode' })
+    expect(button.getAttribute('aria-pressed')).toBe('true')
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark')
+  })
+
+  it('round-trips light, dark, and system through localStorage', () => {
+    theme = 'system'
+    resolvedTheme = 'light'
+    const { rerender } = render(<SettingsPage />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to dark mode' }))
+    expect(setTheme).toHaveBeenLastCalledWith('dark')
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark')
+
+    theme = 'dark'
+    resolvedTheme = 'dark'
+    rerender(<SettingsPage />)
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to system mode' }))
+    expect(setTheme).toHaveBeenLastCalledWith('system')
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('system')
+
+    theme = 'system'
+    resolvedTheme = 'light'
+    rerender(<SettingsPage />)
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to light mode' }))
+    expect(setTheme).toHaveBeenLastCalledWith('light')
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('light')
+  })
+
+  it('displays the stored preference on mount', () => {
+    window.localStorage.setItem(THEME_STORAGE_KEY, 'dark')
+    theme = window.localStorage.getItem(THEME_STORAGE_KEY) ?? 'system'
+    resolvedTheme = 'dark'
+    render(<SettingsPage />)
+
+    const button = screen.getByRole('button', { name: 'Switch to system mode' })
+    expect(button.getAttribute('aria-pressed')).toBe('true')
   })
 })

@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ThemeProvider } from 'next-themes'
 import { useState } from 'react'
 import { ToastProvider, ToastContainer } from '@/components/toast'
+import { NetworkStatusProvider } from '@/components/network-status'
+import { OfflineBanner } from '@/components/offline-banner'
 
 const THEME_STORAGE_KEY = 'solarproof:theme'
 
@@ -24,12 +26,15 @@ export function Providers({ children }: { children: React.ReactNode }) {
         defaultTheme="system"
         enableSystem
         disableTransitionOnChange
-        storageKey={THEME_STORAGE_KEY}
+        storageKey="solarproof:theme"
       >
-        <ToastProvider>
-          {children}
-          <ToastContainer />
-        </ToastProvider>
+        <NetworkStatusProvider>
+          <ToastProvider>
+            <OfflineBanner />
+            {children}
+            <ToastContainer />
+          </ToastProvider>
+        </NetworkStatusProvider>
       </ThemeProvider>
     </QueryClientProvider>
   )

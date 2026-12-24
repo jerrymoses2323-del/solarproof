@@ -14,17 +14,25 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
+function isVisible(el: HTMLElement): boolean {
+  if (el.hidden) return false;
+  if (el.getAttribute('aria-hidden') === 'true') return false;
+  if (el.closest('[hidden], [aria-hidden="true"], [inert]')) return false;
+  // Filter out elements that are not visible.
+  if (el.offsetWidth === 0 && el.offsetHeight === 0 && el.getClientRects().length === 0) {
+    return false;
+  }
+  return true;
+}
+
 function getFocusableElements(container: HTMLElement): HTMLElement[] {
   const nodes = Array.from(
     container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
   );
   return nodes.filter((el) => {
     if (el.hasAttribute('disabled')) return false;
-    if (el.getAttribute('aria-hidden') === 'true') return false;
-    // Filter out elements that are not visible.
-    if (el.offsetWidth === 0 && el.offsetHeight === 0 && el.getClientRects().length === 0) {
-      return false;
-    }
+    if (el.getAttribute('tabindex') === '-1') return false;
+    if (!isVisible(el)) return false;
     return true;
   });
 }
@@ -58,14 +66,22 @@ export interface UseFocusTrapOptions {
 export function useFocusTrap<T extends HTMLElement = HTMLElement>(
   containerRef: RefObject<T | null>,
   options: UseFocusTrapOptions = {},
+): void;
+export function useFocusTrap<T extends HTMLElement = HTMLElement>(
+  containerRef: RefObject<T | null>,
+  active: boolean,
+  onClose?: () => void,
+): void;
+export function useFocusTrap<T extends HTMLElement = HTMLElement>(
+  containerRef: RefObject<T | null>,
+  optionsOrActive: UseFocusTrapOptions | boolean = {},
+  onCloseArg?: () => void,
 ): void {
-  const {
-    active = true,
-    onClose,
-    initialFocusRef,
-    restoreFocus = true,
-    focusFirstFocusable = false,
-  } = options;
+  const options: UseFocusTrapOptions =
+    typeof optionsOrActive === 'boolean'
+      ? { active: optionsOrActive, onClose: onCloseArg }
+      : optionsOrActive;
+  const { active = true, onClose, initialFocusRef, restoreFocus = true } = options;
 
   const triggerRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
@@ -91,11 +107,8 @@ export function useFocusTrap<T extends HTMLElement = HTMLElement>(
 
     // Move initial focus.
     const focusInitial = () => {
-      const focusable = getFocusableElements(container);
-      const preferred = focusFirstFocusableRef.current
-        ? null
-        : initialFocusRefRef.current?.current;
-      if (preferred) {
+      const preferred = initialFocusRefRef.current?.current;
+      if (preferred && isVisible(preferred)) {
         preferred.focus();
         return;
       }
@@ -112,6 +125,9 @@ export function useFocusTrap<T extends HTMLElement = HTMLElement>(
 
     // Defer to allow the dialog to render fully.
     const raf = window.requestAnimationFrame(focusInitial);
+    // Also attempt synchronously so focus is set even if rAF is throttled
+    // (e.g. background tabs) or the test environment does not flush frames.
+    focusInitial();
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -149,17 +165,12 @@ export function useFocusTrap<T extends HTMLElement = HTMLElement>(
       }
     };
 
-    // If focus is already outside the container when the trap activates, pull it back in.
-    if (document.activeElement && !container.contains(document.activeElement)) {
-      const focusable = getFocusableElements(container);
-      if (focusable.length > 0) {
-        focusable[0].focus();
-      } else {
-        if (!container.hasAttribute('tabindex')) {
-          container.setAttribute('tabindex', '-1');
-        }
-        container.focus();
-      }
+    // If focus is already outside the container when the trap activates, pull it in.
+    if (
+      document.activeElement instanceof HTMLElement &&
+      !container.contains(document.activeElement)
+    ) {
+      focusInitial();
     }
 
     // Also handle focus escaping the container (e.g. via mouse or programmatic focus).
@@ -170,6 +181,9 @@ export function useFocusTrap<T extends HTMLElement = HTMLElement>(
         if (focusable.length > 0) {
           focusable[0].focus();
         } else {
+          if (!container.hasAttribute('tabindex')) {
+            container.setAttribute('tabindex', '-1');
+          }
           container.focus();
         }
       }
@@ -187,7 +201,13 @@ export function useFocusTrap<T extends HTMLElement = HTMLElement>(
         const trigger = triggerRef.current;
         triggerRef.current = null;
         if (trigger && typeof trigger.focus === 'function' && document.contains(trigger)) {
-          trigger.focus();
+          // Defer restoration so it runs after the dialog has been removed from
+          // the DOM and any pending focus changes have settled.
+          window.requestAnimationFrame(() => {
+            if (document.contains(trigger)) {
+              trigger.focus();
+            }
+          });
         }
       }
     };
