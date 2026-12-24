@@ -3,6 +3,7 @@
 
 import { useRef, useState } from 'react'
 import { useRouter, usePathname, useSearchParams } from 'next/navigation'
+import { useTranslations } from 'next-intl'
 import { Vote, Plus, Clock, CheckCircle, XCircle, Minus, ChevronDown, ChevronUp, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useWallet } from '@/hooks/useWallet'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -485,6 +486,7 @@ export default function GovernancePage() {
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
+  const t = useTranslations('emptyStates.governance')
   const [showForm, setShowForm] = useState(false)
   const [tallyRefetching, setTallyRefetching] = useState(false)
   const toast = useToast()

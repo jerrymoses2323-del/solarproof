@@ -275,8 +275,9 @@ describe('Empty state snapshots', () => {
   })
 
   it('DashboardEmptyState renders correctly', () => {
-    const { container } = render(<DashboardEmptyState />)
+    const { container, getByRole } = render(<DashboardEmptyState />)
     expect(container.firstChild).toMatchSnapshot()
+    expect(getByRole('link')).toBeTruthy()
   })
 
   it('CertificatesEmptyState renders correctly', () => {
@@ -284,6 +285,8 @@ describe('Empty state snapshots', () => {
     expect(getByRole('heading')).toBeTruthy()
     expect(getByRole('link')).toBeTruthy()
     expect(container.firstChild).toMatchSnapshot()
+    const link = getByRole('link')
+    expect(link.getAttribute('href')).toContain('meters')
   })
 
   it('MetersEmptyState renders correctly', () => {
@@ -291,6 +294,8 @@ describe('Empty state snapshots', () => {
     expect(getByRole('heading')).toBeTruthy()
     expect(getByRole('link')).toBeTruthy()
     expect(container.firstChild).toMatchSnapshot()
+    const link = getByRole('link')
+    expect(link.getAttribute('href')).toContain('hardware')
   })
 
   it('GovernanceEmptyState renders correctly', () => {
@@ -298,5 +303,6 @@ describe('Empty state snapshots', () => {
     expect(getByRole('heading')).toBeTruthy()
     expect(getByRole('button', { name: /create proposal/i })).toBeTruthy()
     expect(container.firstChild).toMatchSnapshot()
+    expect(getByRole('button')).toBeTruthy()
   })
 })

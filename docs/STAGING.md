@@ -28,10 +28,33 @@ Push to develop
 [health check] GET /api/health → must return 200 (5 retries)
       │ passes
       ▼
+[smoke test] node scripts/smoke-test.mjs against the staging URL
+      │ passes
+      ▼
 Staging URL posted to GitHub Actions summary
 ```
 
 Production uses a separate blue-green pipeline (`.github/workflows/blue-green-deploy.yml`) triggered on pushes to `main`.
+
+## Staging smoke-test gate
+
+`deploy-staging.yml` runs `node scripts/smoke-test.mjs` against the staging URL immediately after the deploy and health check. The smoke test is a **gate**: production promotion is only allowed when it passes.
+
+The smoke test exercises:
+
+| Check | Request | Expected |
+|---|---|---|
+| Health | `GET /api/health` | `200` with a healthy status payload |
+| Verification page | `GET /verify` | `200` (page renders) |
+| Reading submission | `POST /api/readings` with a test meter key | `2xx` (reading accepted) |
+
+The test meter key is supplied via the `STAGING_TEST_METER_KEY` secret (a disposable staging-only key); it is never a production key.
+
+### Failure handling
+
+- If any smoke-test check fails, the job fails and a **Slack notification** is sent to the configured channel (`SLACK_WEBHOOK_URL`) with the failing check and staging URL.
+- `deploy-production.yml` declares `needs: deploy-staging`, so a failed smoke test **blocks the production deploy** — production cannot be promoted until staging is green.
+- Re-run the workflow from the Actions tab after fixing the staging issue; the gate re-evaluates on every run.
 
 ## Setting up the staging environment
 
@@ -91,6 +114,8 @@ Under **Settings → Environments → staging**, add:
 | `STAGING_ENERGY_TOKEN_ID` | Testnet contract ID |
 | `STAGING_AUDIT_REGISTRY_ID` | Testnet contract ID |
 | `STAGING_COMMUNITY_GOVERNANCE_ID` | Testnet contract ID |
+| `STAGING_TEST_METER_KEY` | Disposable staging-only meter key used by the smoke test |
+| `SLACK_WEBHOOK_URL` | Slack webhook for smoke-test failure notifications |
 
 ### 5. Configure Vercel staging project environment variables
 
@@ -108,12 +133,18 @@ NODE_ENV=production pnpm --filter web start
 
 ```bash
 # After a staging deploy, run the smoke test script against the staging URL
-SOLARPROOF_URL=https://solarproof-staging.vercel.app node scripts/smoke-test.mjs
+SOLARPROOF_URL=https://solarproof-staging.vercel.app \
+STAGING_TEST_METER_KEY=<staging-test-meter-key> \
+node scripts/smoke-test.mjs
 ```
+
+The same script is run automatically by `deploy-staging.yml` as the production promotion gate (see [Staging smoke-test gate](#staging-smoke-test-gate)).
 
 ## Promoting to production
 
 Merge `develop` → `main`. The blue-green deploy workflow (`deploy-contracts.yml`, `blue-green-deploy.yml`) takes over automatically.
+
+`deploy-production.yml` depends on `deploy-staging` (`needs: deploy-staging`), so production promotion only proceeds once the staging deploy and its smoke-test gate have passed.
 
 ---
 

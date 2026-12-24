@@ -7,6 +7,7 @@ import Link from 'next/link'
 import { MapPin, PlusCircle, ShieldOff } from 'lucide-react'
 import { ErrorBoundary } from '@/components/error-boundary'
 import { usePersistentFilters } from '@/hooks/use-persistent-filters'
+import { useTranslations } from 'next-intl'
 import { MetersEmptyState } from '@/components/empty-states/meters-empty-state'
 import { ManualReadingForm } from '@/components/manual-reading-form'
 
@@ -503,6 +504,7 @@ const DEFAULT_METER_FILTERS: MeterFilters = {
 
 export default function MetersPage() {
   const qc = useQueryClient()
+  const t = useTranslations('emptyStates.meters')
   const [revokeTarget, setRevokeTarget] = useState<Meter | null>(null)
   const [showManualReading, setShowManualReading] = useState(false)
 
@@ -797,9 +799,7 @@ export default function MetersPage() {
                       colSpan={7}
                       className="px-4 py-8 text-center text-sm text-gray-500 dark:text-gray-400"
                     >
-                      {meters && meters.length > 0
-                        ? 'No meters match the current filters.'
-                        : 'No meters registered yet.'}
+                      {t('noResultsDescription')}
                     </td>
                   </tr>
                 )}

@@ -13,6 +13,7 @@ import { WalletGate } from '@/components/wallet-gate'
 import { TableRowSkeleton } from '@/components/skeleton'
 import { ErrorBoundary } from '@/components/error-boundary'
 import { CertificatesEmptyState } from '@/components/empty-states/certificates-empty-state'
+import { useTranslations } from 'next-intl'
 
 const MAX_BULK = 100
 const DEFAULT_PAGE_SIZE = 20
@@ -229,6 +230,7 @@ function BulkRetireConfirmModal({
 }
 
 export default function CertificatesPage() {
+  const t = useTranslations('emptyStates.certificates')
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()

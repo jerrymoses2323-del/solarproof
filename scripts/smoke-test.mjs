@@ -69,7 +69,65 @@ async function checkTokenBalance({server, secret, contractId, account, network})
   })
 }
 
+function resolveBaseUrl() {
+  const raw = loadEnv('SOLARPROOF_URL', false) || loadEnv('STAGING_URL', false)
+  if (!raw) {
+    throw new Error('Missing required environment variable: SOLARPROOF_URL or STAGING_URL')
+  }
+  return raw.replace(/\/+$/, '')
+}
+
+async function httpCheck(url, options = {}) {
+  const response = await fetch(url, options)
+  const body = await response.text()
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status} for ${options.method || 'GET'} ${url}: ${body.slice(0, 500)}`)
+  }
+  return { response, body }
+}
+
+async function runStagingHttpChecks() {
+  const baseUrl = resolveBaseUrl()
+  const meterKey = loadEnv('SMOKE_METER_API_KEY', false) || loadEnv('TEST_METER_KEY', false)
+  if (!meterKey) {
+    throw new Error('Missing required environment variable: SMOKE_METER_API_KEY or TEST_METER_KEY')
+  }
+
+  console.log(`Checking ${baseUrl}/api/health ...`)
+  const health = await httpCheck(`${baseUrl}/api/health`)
+  console.log('Health response:', health.body.slice(0, 500))
+
+  console.log(`Checking ${baseUrl}/verify ...`)
+  const verify = await httpCheck(`${baseUrl}/verify`)
+  console.log('Verify response:', verify.body.slice(0, 500))
+
+  console.log(`Submitting test reading to ${baseUrl}/api/readings ...`)
+  const readingPayload = {
+    meterId: process.env.SMOKE_METER_ID || 'STAGING-METER-001',
+    kwh: 1,
+    timestamp: new Date().toISOString(),
+    source: 'smoke-test',
+  }
+  const readings = await httpCheck(`${baseUrl}/api/readings`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': meterKey,
+      Authorization: `Bearer ${meterKey}`,
+    },
+    body: JSON.stringify(readingPayload),
+  })
+  console.log('Readings response:', readings.body.slice(0, 500))
+
+  console.log('Staging HTTP smoke checks completed successfully.')
+}
+
 async function run() {
+  if (process.env.SMOKE_TARGET === 'http' || (!process.env.SMOKE_METER_SECRET_KEY && (process.env.SOLARPROOF_URL || process.env.STAGING_URL))) {
+    await runStagingHttpChecks()
+    return
+  }
+
   const network = process.env.SMOKE_NETWORK || 'testnet'
   const server = getRpcServer(network)
 
